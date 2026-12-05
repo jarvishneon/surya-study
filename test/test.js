@@ -116,7 +116,8 @@ async function verifyServerLockAndMaybeUnlock() {
         }
         showLockedScreen(
             "TEST ALREADY SUBMITTED",
-            `You have already completed the ${currentSubject.toUpperCase()} test.\nAsk Admin to unlock if needed.`
+            `You have already completed the ${currentSubject.toUpperCase()} test.\nYou can start a fresh attempt using the button below.`,
+            true
         );
     } catch (e) {
         showLockedScreen("CONNECTION ERROR", "Could not verify test access. Please refresh when internet is available.");
@@ -137,7 +138,8 @@ async function fetchConfigAndInit() {
             setLocalLock(currentSubject);
             showLockedScreen(
                 "TEST ALREADY SUBMITTED",
-                `You have already completed the ${currentSubject.toUpperCase()} test.\nAsk Admin to unlock if needed.`
+                `You have already completed the ${currentSubject.toUpperCase()} test.\nYou can start a fresh attempt using the button below.`,
+                true
             );
             return;
         }
@@ -193,7 +195,8 @@ async function checkLockStatus() {
             setLocalLock(currentSubject);
             showLockedScreen(
                 "TEST ALREADY SUBMITTED",
-                `You have already completed the ${currentSubject.toUpperCase()} test.\nAsk Admin to unlock if needed.`
+                `You have already completed the ${currentSubject.toUpperCase()} test.\nYou can start a fresh attempt using the button below.`,
+                true
             );
             return;
         }
@@ -210,7 +213,8 @@ async function checkLockStatus() {
         if (hasLocalLock(currentSubject)) {
             showLockedScreen(
                 "TEST ALREADY SUBMITTED",
-                `You have already completed the ${currentSubject.toUpperCase()} test.`
+                `You have already completed the ${currentSubject.toUpperCase()} test.`,
+                true
             );
             return;
         }
@@ -244,7 +248,8 @@ async function beginTest() {
                 setLocalLock(currentSubject);
                 showLockedScreen(
                     "TEST ALREADY SUBMITTED",
-                    `You have already completed the ${currentSubject.toUpperCase()} test.`
+                    `You have already completed the ${currentSubject.toUpperCase()} test.`,
+                    true
                 );
                 return;
             }
@@ -343,6 +348,9 @@ function renderQuestion(index) {
     currentQIndex = index;
     visitedQuestions.add(index);
 
+    const nextLabel = document.getElementById("mob-next-label");
+    if (nextLabel) nextLabel.innerText = index === testConfig.questions.length - 1 ? "Save & Submit" : "Next & Save";
+
     const q = testConfig.questions[index];
     const questionContent = q.question || q.text || q.questionText || q.title || "";
 
@@ -419,8 +427,11 @@ function toggleFlag() {
 }
 
 function nextQuestion() {
+    if (!testConfig || !testConfig.questions) return;
     if (currentQIndex < testConfig.questions.length - 1) {
         renderQuestion(currentQIndex + 1);
+    } else {
+        openSubmitConfirm();
     }
 }
 
@@ -618,7 +629,8 @@ async function submitTestFinal() {
             setLocalLock(currentSubject);
             showLockedScreen(
                 "TEST ALREADY SUBMITTED",
-                `You have already completed the ${currentSubject.toUpperCase()} test.`
+                `You have already completed the ${currentSubject.toUpperCase()} test.`,
+                true
             );
         } else {
             isSubmitting = false;
@@ -647,6 +659,8 @@ function showResultScreen(result, name) {
     const total = result.total !== undefined ? result.total : (testConfig ? testConfig.questions.length : "—");
     const attempted = result.attempted !== undefined ? result.attempted : "—";
     const unattempted = result.unattempted !== undefined ? result.unattempted : "—";
+    const correct = result.correct !== undefined ? result.correct : score;
+    const wrong = result.wrong !== undefined ? result.wrong : Math.max(0, Number(attempted) - Number(correct));
 
     const titleEl = document.getElementById("locked-title");
     if (titleEl) titleEl.innerText = "Assessment Completed";
@@ -665,7 +679,15 @@ function showResultScreen(result, name) {
         if (attEl) attEl.innerText = attempted;
         const unEl = document.getElementById("final-unattempted");
         if (unEl) unEl.innerText = unattempted;
+        const correctEl = document.getElementById("final-correct");
+        if (correctEl) correctEl.innerText = correct;
+        const wrongEl = document.getElementById("final-wrong");
+        if (wrongEl) wrongEl.innerText = wrong;
     }
+
+    renderDetailedAnalysis(result.analysis || []);
+    const reattemptBtn = document.getElementById("reattempt-btn");
+    if (reattemptBtn) reattemptBtn.classList.remove("hidden");
 
     const timeEl = document.getElementById("locked-timestamp");
     if (timeEl) timeEl.innerText = `Submitted: ${new Date().toLocaleString("en-IN")}`;
@@ -674,7 +696,67 @@ function showResultScreen(result, name) {
     if (lockedScreen) lockedScreen.classList.remove("hidden");
 }
 
-function showLockedScreen(title, msg) {
+function renderDetailedAnalysis(items) {
+    const container = document.getElementById("result-analysis");
+    if (!container) return;
+    container.innerHTML = "";
+    if (!Array.isArray(items) || items.length === 0) {
+        container.classList.add("hidden");
+        return;
+    }
+
+    const heading = document.createElement("h3");
+    heading.innerText = "Question-wise Analysis";
+    container.appendChild(heading);
+
+    items.forEach((item, index) => {
+        const card = document.createElement("article");
+        card.className = `analysis-item analysis-${item.status || "skipped"}`;
+        const title = document.createElement("strong");
+        title.innerText = `Q${index + 1}. ${item.question || ""}`;
+        card.appendChild(title);
+
+        const status = document.createElement("span");
+        status.className = "analysis-status";
+        status.innerText = item.status === "correct" ? "CORRECT" : item.status === "wrong" ? "WRONG" : "SKIPPED";
+        card.appendChild(status);
+
+        const yourAnswer = document.createElement("p");
+        yourAnswer.innerText = `Your Answer: ${item.userAnswer || "Not Answered"}`;
+        card.appendChild(yourAnswer);
+
+        const correctAnswer = document.createElement("p");
+        correctAnswer.innerText = `Correct Answer: ${item.correctAnswer || "—"}`;
+        card.appendChild(correctAnswer);
+        container.appendChild(card);
+    });
+    container.classList.remove("hidden");
+}
+
+async function reattemptTest() {
+    const button = document.getElementById("reattempt-btn");
+    if (button) { button.disabled = true; button.innerText = "Please wait..."; }
+    try {
+        const res = await fetch(`${WORKER_URL}/api/reattempt`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ studentName, subject: currentSubject })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) throw new Error(data.error || "Could not start a new attempt.");
+        clearLocalLock(currentSubject);
+        window.location.reload();
+    } catch (err) {
+        alert(err.message || "Reattempt failed. Please try again.");
+        if (button) { button.disabled = false; button.innerText = "Reattempt Test"; }
+    }
+}
+
+function showLockedScreen(title, msg, allowReattempt = false) {
+    const reattemptBtn = document.getElementById("reattempt-btn");
+    if (reattemptBtn) reattemptBtn.classList.toggle("hidden", !allowReattempt);
+    const analysisEl = document.getElementById("result-analysis");
+    if (analysisEl) analysisEl.classList.add("hidden");
     const titleEl = document.getElementById("locked-title");
     if (titleEl && title) titleEl.innerText = title;
 
@@ -715,3 +797,4 @@ window.openSubmitConfirm = openSubmitConfirm;
 window.closeSubmitConfirm = closeSubmitConfirm;
 window.submitTestFinal = submitTestFinal;
 window.goToDashboard = goToDashboard;
+window.reattemptTest = reattemptTest;
