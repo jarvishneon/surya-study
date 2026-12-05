@@ -675,6 +675,11 @@ function showResultScreen(result, name) {
         scoreDisplay.style.display = "block";
         const marksEl = document.getElementById("final-marks");
         if (marksEl) marksEl.innerText = `${score}/${total}`;
+        const percentage = Number(total) > 0 ? Math.round((Number(score) / Number(total)) * 100) : 0;
+        const percentEl = document.getElementById("final-percent");
+        if (percentEl) percentEl.innerText = `${Math.max(0, Math.min(100, percentage))}%`;
+        const progressEl = document.getElementById("final-score-progress");
+        if (progressEl) progressEl.style.width = `${Math.max(0, Math.min(100, percentage))}%`;
         const attEl = document.getElementById("final-attempted");
         if (attEl) attEl.innerText = attempted;
         const unEl = document.getElementById("final-unattempted");
@@ -705,31 +710,87 @@ function renderDetailedAnalysis(items) {
         return;
     }
 
-    const heading = document.createElement("h3");
-    heading.innerText = "Question-wise Analysis";
+    const counts = items.reduce((acc, item) => {
+        const status = item.status === "correct" || item.status === "wrong" ? item.status : "skipped";
+        acc[status]++;
+        return acc;
+    }, { correct: 0, wrong: 0, skipped: 0 });
+
+    const heading = document.createElement("div");
+    heading.className = "analysis-heading-row";
+    const headingCopy = document.createElement("div");
+    const title = document.createElement("h3");
+    title.innerText = "Question-wise Analysis";
+    const subtitle = document.createElement("p");
+    subtitle.innerText = "Review every response and learn from your mistakes.";
+    headingCopy.append(title, subtitle);
+    const totalBadge = document.createElement("span");
+    totalBadge.className = "analysis-total-badge";
+    totalBadge.innerText = `${items.length} QUESTIONS`;
+    heading.append(headingCopy, totalBadge);
     container.appendChild(heading);
 
-    items.forEach((item, index) => {
-        const card = document.createElement("article");
-        card.className = `analysis-item analysis-${item.status || "skipped"}`;
-        const title = document.createElement("strong");
-        title.innerText = `Q${index + 1}. ${item.question || ""}`;
-        card.appendChild(title);
+    const filters = document.createElement("div");
+    filters.className = "analysis-legend";
+    [
+        ["correct", "Correct", counts.correct],
+        ["wrong", "Incorrect", counts.wrong],
+        ["skipped", "Skipped", counts.skipped]
+    ].forEach(([key, label, count]) => {
+        const chip = document.createElement("span");
+        chip.className = `legend-chip legend-${key}`;
+        const dot = document.createElement("i");
+        const text = document.createElement("b");
+        text.innerText = `${label} ${count}`;
+        chip.append(dot, text);
+        filters.appendChild(chip);
+    });
+    container.appendChild(filters);
 
+    const list = document.createElement("div");
+    list.className = "analysis-list";
+    items.forEach((item, index) => {
+        const statusKey = item.status === "correct" || item.status === "wrong" ? item.status : "skipped";
+        const card = document.createElement("article");
+        card.className = `analysis-item analysis-${statusKey}`;
+
+        const cardTop = document.createElement("div");
+        cardTop.className = "analysis-card-top";
+        const number = document.createElement("span");
+        number.className = "analysis-question-number";
+        number.innerText = `QUESTION ${String(index + 1).padStart(2, "0")}`;
         const status = document.createElement("span");
         status.className = "analysis-status";
-        status.innerText = item.status === "correct" ? "CORRECT" : item.status === "wrong" ? "WRONG" : "SKIPPED";
-        card.appendChild(status);
+        status.innerText = statusKey === "correct" ? "✓ CORRECT" : statusKey === "wrong" ? "× INCORRECT" : "— SKIPPED";
+        cardTop.append(number, status);
 
-        const yourAnswer = document.createElement("p");
-        yourAnswer.innerText = `Your Answer: ${item.userAnswer || "Not Answered"}`;
-        card.appendChild(yourAnswer);
+        const question = document.createElement("h4");
+        question.className = "analysis-question-text";
+        question.innerText = item.question || "Question text unavailable";
 
-        const correctAnswer = document.createElement("p");
-        correctAnswer.innerText = `Correct Answer: ${item.correctAnswer || "—"}`;
-        card.appendChild(correctAnswer);
-        container.appendChild(card);
+        const answers = document.createElement("div");
+        answers.className = "analysis-answers";
+        const yourAnswer = document.createElement("div");
+        yourAnswer.className = "analysis-answer-box your-answer-box";
+        const yourLabel = document.createElement("span");
+        yourLabel.innerText = "YOUR ANSWER";
+        const yourValue = document.createElement("p");
+        yourValue.innerText = item.userAnswer && String(item.userAnswer).trim() ? item.userAnswer : "Not answered";
+        yourAnswer.append(yourLabel, yourValue);
+
+        const correctAnswer = document.createElement("div");
+        correctAnswer.className = "analysis-answer-box correct-answer-box";
+        const correctLabel = document.createElement("span");
+        correctLabel.innerText = "CORRECT ANSWER";
+        const correctValue = document.createElement("p");
+        correctValue.innerText = item.correctAnswer || "—";
+        correctAnswer.append(correctLabel, correctValue);
+        answers.append(yourAnswer, correctAnswer);
+
+        card.append(cardTop, question, answers);
+        list.appendChild(card);
     });
+    container.appendChild(list);
     container.classList.remove("hidden");
 }
 
